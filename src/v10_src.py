@@ -1,0 +1,186 @@
+# SH-4 sources for SF3 3rd Strike DC v10: early render start (v8) + one-time phase resync.
+# v10 fix: the extra vblank wait (W_SYNC) is done in the frame end right before Kamui's
+# 0x8CD74E00 (pool 0x8CD5A65C), i.e. before the next scene slot is opened. In v9 it was at
+# the main loop top, where the newly opened slot (state 2) makes the vblank handler skip the
+# flip, so the idle frame changed nothing (v9 diag log).
+# v8 diag showed the early start can never engage by itself: in the original pipeline the
+# previous scene is always rendered-but-not-flipped (5) when the TA finishes, and the target
+# FB (slot & 1) is on screen. The phase only changes after a frame without a new scene.
+# v9: TAW counts TA ends blocked while a slot is 5 (old phase); after THRESH (60, doubled
+# after every resync up to 3600, so a failing hardware case cannot stutter often) it sets
+# RESYNC; W_SYNC (in front of 0x8CD74E00) then waits for one extra vblank
+# (one repeated frame, once), after which the early start engages and stays (the flipped
+# previous slot is then on screen while the next one renders).
+# Lines starting with '%%' are only assembled in the diagnostic build (logger present).
+
+TEMPLATE = r'''
+W_SYNC:
+    mov.l S_RS,r1
+    mov.l @r1,r0
+    tst r0,r0
+    bt ws_go
+    mov #0,r0
+    mov.l r0,@r1
+    mov.l S_FC,r1
+    mov.l @r1,r2
+ws_wait:
+    mov.l @r1,r0
+    cmp/eq r0,r2
+    bt ws_wait
+%%    mov.l S_STOP,r1
+%%    mov.l @r1,r0
+%%    tst r0,r0
+%%    bf ws_nostop
+%%    mov.w S_400,r0
+%%    mov.l r0,@r1
+%%ws_nostop:
+%%    mov #19,r0
+%%    sts.l pr,@-r15
+%%    bsr LOG
+%%    mov #0,r1
+%%    lds.l @r15+,pr
+ws_go:
+    mov.l S_TOP,r0
+    jmp @r0
+    nop
+%%S_400: .word 400
+    .align 4
+%%S_STOP: .long 0x8CEE3FE4
+S_RS:  .long RESYNC
+S_FC:  .long 0x8CE4FDF4
+S_TOP: .long 0x8CD74E00
+RESYNC: .long 0
+BLOCKS: .long 0
+THRESH: .long 60
+
+TAW:
+    sts.l pr,@-r15
+    mov.l A_84,r3           ; original first three instructions of 0x8CD9101E
+    mov.l A_6C,r1
+    mov.l @r3,r0
+    mov.l A_CONT,r2
+    jsr @r2
+    nop
+    mov.l A_84,r1
+    mov.l @r1,r5
+    mov #1,r6
+    mov.l A_928,r1
+    mov.l @r1,r0
+    tst r0,r0
+    bf ta_no
+    mov #2,r6
+    mov.l A_A98,r1
+    mov.l @r1,r0
+    tst r0,r0
+    bf ta_no
+    mov #3,r6
+    mov.l A_A9C,r1
+    mov.l @r1,r0
+    tst r0,r0
+    bf ta_no
+    mov #4,r6
+    mov.l A_6C,r4
+    mov #0,r7
+ta_loop:
+    mov r7,r0
+    shll2 r0
+    mov.l @(r0,r4),r1
+    mov #4,r2
+    cmp/eq r2,r1
+    bt ta_no
+    mov #5,r2
+    cmp/eq r2,r1
+    bt ta_old
+    add #1,r7
+    mov #4,r2
+    cmp/ge r2,r7
+    bf ta_loop
+    mov #5,r6
+    mov r5,r0
+    and #3,r0
+    shll2 r0
+    mov.l @(r0,r4),r1
+    mov #3,r2
+    cmp/eq r2,r1
+    bf ta_no
+    mov #6,r6
+    mov r5,r0
+    and #1,r0
+    shll2 r0
+    mov.l A_A54,r1
+    mov.l @(r0,r1),r1
+    mov.l A_938,r2
+    mov.l @r2,r2
+    add r2,r1
+    mov.l A_SOF1,r2
+    mov.l @r2,r2
+    cmp/eq r1,r2
+    bt ta_no
+    mov.l A_BL,r1           ; starting early: reset the old-phase counter
+    mov #0,r0
+    mov.l r0,@r1
+%%    mov r5,r1
+%%    bsr LOG
+%%    mov #18,r0
+    mov.l A_STR,r0
+    jsr @r0
+    nop
+    bra ta_end
+    nop
+ta_old:                     ; a rendered scene waits for its flip: old phase
+    mov #7,r6
+    mov.l A_BL,r1
+    mov.l @r1,r0
+    add #1,r0
+    mov.l A_TH,r3
+    mov.l @r3,r2
+    cmp/ge r2,r0
+    bf ta_cnt
+    shll r2                 ; back off: next resync needs twice as many blocked frames
+    mov.w A_MAX,r7
+    cmp/gt r7,r2
+    bf ta_th
+    mov r7,r2
+ta_th:
+    mov.l r2,@r3
+    mov.l A_RS,r2
+    mov #1,r3
+    mov.l r3,@r2
+    mov #0,r0
+ta_cnt:
+    mov.l r0,@r1
+ta_no:
+%%    mov r6,r1
+%%    shll8 r1
+%%    or r5,r1
+%%    bsr LOG
+%%    mov #18,r0
+ta_end:
+    lds.l @r15+,pr
+    rts
+    nop
+A_MAX:  .word 3600
+    .align 4
+A_84:   .long 0x8CF28A84
+A_6C:   .long 0x8CF28A6C
+A_CONT: .long 0x8CD91024
+A_928:  .long 0x8CF28928
+A_A98:  .long 0x8CF28A98
+A_A9C:  .long 0x8CF28A9C
+A_STR:  .long 0x8CD90A4A
+A_A54:  .long 0x8CF28A54
+A_938:  .long 0x8CF28938
+A_SOF1: .long 0xA05F8050
+A_BL:   .long BLOCKS
+A_RS:   .long RESYNC
+A_TH:   .long THRESH
+'''
+
+def src(diag):
+    out = []
+    for ln in TEMPLATE.splitlines():
+        if ln.startswith('%%'):
+            if diag: out.append(ln[2:])
+        else:
+            out.append(ln)
+    return '\n'.join(out) + '\n'
