@@ -4,11 +4,12 @@
 
 A quality-of-life patch for the **Dreamcast prototype of Street Fighter III
 3rd Strike** (T1213N, V1.000, 2000-08-15). It makes button mapping fully
-flexible and reachable from everywhere, lowers input lag, starts the game in
-240p, and removes menu friction for long versus sessions. Tested on a real PAL
+flexible and reachable from everywhere, adds USB keyboard support for
+hitbox-style play, lowers input lag, starts the game in 240p, and removes menu
+friction for long versus sessions. Tested on a real PAL
 Dreamcast (ODE, RGB to a CRT) and in the Deecy emulator.
 
-Current version: **v37**
+Current version: **v47**
 
 ## Changes
 
@@ -29,8 +30,46 @@ Current version: **v37**
     CHARACTER CHANGE / EXIT),
   - the **TRAINING** pause menu (new item: CONTINUE / BUTTON CONFIG. /
     TRAINING MENU / EXIT) and the TRAINING menu,
-  - the **character select** screen in VERSUS and TRAINING: hold **START** for
-    1 second. Press START again to return to character select.
+  - the **character select** screen in ARCADE, VERSUS and TRAINING: hold
+    **START** for 1 second. Press START again to return to character select.
+- On the character select screen the colour follows the **action** assigned to
+  the button you press, not the physical button. For example, the button set
+  to L.PUNCH always picks the L.PUNCH colour.
+
+### USB keyboard (hitbox style)
+A keyboard can be used as a full controller, like a hitbox. It needs a
+Dreamcast keyboard, or a USB keyboard on an adapter that presents itself to
+the console as a Dreamcast keyboard (tested with a Brook Wingman SD2). It works
+on either port, for one or both players, and you can swap between a pad and a
+keyboard at any time.
+- Default layout:
+
+  | Action | Key | Action | Key |
+  |---|---|---|---|
+  | L.PUNCH | U | L.KICK | J |
+  | M.PUNCH | I | M.KICK | K |
+  | H.PUNCH | O | H.KICK | L |
+  | UP | Space | DOWN | S |
+  | LEFT | A | RIGHT | D |
+
+  The arrow keys also work as directions as long as they are not assigned to
+  an action.
+- **Enter** is START. In menus it confirms. **Esc** goes back. Neither of them
+  can be assigned to an action.
+- Opposite directions are cleaned up (SOCD): LEFT+RIGHT = neutral, UP+DOWN =
+  UP.
+- **BUTTON CONFIG** for a keyboard player has 15 rows: the 11 actions and
+  UP, DOWN, LEFT, RIGHT. Every row is set to its own key:
+  - The arrow keys move the cursor.
+  - **Enter**: the row blinks PRESS KEY. Press the key you want. Any key works,
+    including the arrows, Shift, Ctrl and Alt. If another row had that key, the
+    two rows swap.
+  - **Esc** cancels the wait. Pressed again, it leaves the screen.
+  - **Backspace** or **Delete** clears the row.
+- The in-fight pause message says PRESS LK BUTTON for a keyboard player.
+- The key layouts of both keyboards are saved on the VMU in the game's system
+  file. The file keeps its size, and older saves still load. Changing keys
+  triggers the autosave when you leave OPTION, the same as other changes.
 
 ### Input lag and video
 - Up to **2 frames less input lag**:
@@ -72,7 +111,7 @@ The original track03 must match:
 | `track03.bin` | 1185760800 | `7F81EA88` | `bcb9c0f5ef76f7aa25d30397ee4108a0` | `130f3a0cc9d88112eff5a3f0c81763e9456b22dd` |
 
 1. Make a copy of the whole game folder. Keep the original untouched.
-2. Apply `patch/Street Fighter III 3rd Strike (track03) - QOL v37.bps` to
+2. Apply `patch/Street Fighter III 3rd Strike (track03) - QOL v47.bps` to
    `track03.bin` in the copy, using one of:
    - [Rom Patcher JS](https://www.marcrobledo.com/RomPatcher.js/) (in a browser),
    - [Floating IPS (Flips)](https://github.com/Alcaro/Flips),
@@ -81,9 +120,9 @@ The original track03 must match:
 3. Save the result as `track03.bin` so `disc.gdi` still finds it. Load the
    .gdi in an emulator or put the folder on an ODE.
 
-The patched track03 should be: CRC32 `8DC4A181`, MD5
-`d7f45cf4afd94352bcb18e441832210a`, SHA-1
-`086caf1a4b47f1cfc3e72f200461dd7f689acad0`.
+The patched track03 should be: CRC32 `9D2C1EF8`, MD5
+`78f5b65c652b450880a2032d07f483c8`, SHA-1
+`f85fce9c1d6e9c645a01555ddee39fb0396bf45a`.
 
 BPS checks the CRC32 of the input, so a wrong or modified track is refused
 instead of being patched incorrectly.
@@ -101,12 +140,14 @@ right before the problem.
   changed addresses in the docstrings. Later versions import earlier ones;
   `src/v*_src.py` hold the SH-4 assembly of the larger additions. Rebuild the
   release with
-  `python src/make_patch_v37.py "<original track03.bin>" "<output track03.bin>"`.
+  `python src/make_patch_v47.py "<original track03.bin>" "<output track03.bin>"`.
   The output is byte-identical to the released patch. The builder also writes
   the original and patched `1ST_READ.BIN` into `src/files/`.
 - Diagnostic builds used during development are kept for reference: v5, v7–v11
-  and v18–v23 (input lag and render timing logs, on-screen statistics) and v38
-  diag (raw controller readout). They are not part of the release.
+  and v18–v23 (input lag and render timing logs, on-screen statistics), v38
+  diag (raw controller readout) and v41 diag (raw keyboard readout). v42, the
+  first keyboard build with a fixed layout, was replaced by v43. None of these
+  are part of the release.
 - `src/sim_v*.py`: SH-4 simulation tests run on the new code during
   development. Most of them need RAM dumps from emulator save states, which are
   not included.
