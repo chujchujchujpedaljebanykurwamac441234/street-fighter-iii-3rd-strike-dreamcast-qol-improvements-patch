@@ -126,6 +126,7 @@ def main():
     # (without arguments: the development layout, game folders next to this repository)
     if len(sys.argv) == 3:
         src_t3, dst, out_dir = sys.argv[1], sys.argv[2], None
+        import gdls; gdls.T = src_t3            # v80 and later read the original PL files through gdls
     else:
         src_t3 = os.path.join(SRC_DIR, 'track03.bin')
         out_dir = os.path.join(HERE, '..', 'Street Fighter III 3rd Strike (remap v%s)' % VERSION)

@@ -83,20 +83,19 @@ def create(src_path, dst_path, patch_path):
     print('%s: %d bytes, %d changed runs' % (patch_path, len(out), runs))
 
 
-def apply(src_path, patch_path, out_path):
-    p = open(patch_path, 'rb').read()
+def apply_bytes(src, p):
+    """Apply BPS patch bytes p to src bytes; returns the output (raises ValueError on a bad patch or input)."""
     if p[:4] != b'BPS1':
-        sys.exit('not a BPS patch')
+        raise ValueError('not a BPS patch')
     if zlib.crc32(p[:-4]) != int.from_bytes(p[-4:], 'little'):
-        sys.exit('patch file is corrupt (CRC mismatch)')
-    src = open(src_path, 'rb').read()
+        raise ValueError('patch file is corrupt (CRC mismatch)')
     pos = 4
     ssize, pos = _dec(p, pos)
     tsize, pos = _dec(p, pos)
     msize, pos = _dec(p, pos)
     pos += msize
     if len(src) != ssize or zlib.crc32(src) != int.from_bytes(p[-12:-8], 'little'):
-        sys.exit('wrong original file (size or CRC32 does not match the patch)')
+        raise ValueError('wrong original file (size or CRC32 does not match the patch)')
     out = bytearray()
     srel = trel = 0
     end = len(p) - 12
@@ -121,7 +120,15 @@ def apply(src_path, patch_path, out_path):
                     out.append(out[trel])
                     trel += 1
     if len(out) != tsize or zlib.crc32(out) != int.from_bytes(p[-8:-4], 'little'):
-        sys.exit('output CRC mismatch')
+        raise ValueError('output CRC mismatch')
+    return bytes(out)
+
+
+def apply(src_path, patch_path, out_path):
+    try:
+        out = apply_bytes(open(src_path, 'rb').read(), open(patch_path, 'rb').read())
+    except ValueError as e:
+        sys.exit(str(e))
     open(out_path, 'wb').write(out)
     print('patched OK -> %s' % out_path)
 

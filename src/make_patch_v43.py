@@ -1107,7 +1107,7 @@ C_N100: .word 0xFEFF''')
     labels.update(L)
     return bytes(o), labels
 
-def check_refs(prev, new, ok):
+def check_refs_slow(prev, new, ok):
     ch = set(i for i in range(len(prev)) if new[i] != prev[i])
     bad = []
     for i in range(0, len(prev) - 1, 2):
@@ -1129,6 +1129,34 @@ def check_refs(prev, new, ok):
         v = struct.unpack_from('<I', prev, i)[0]
         if BASE <= v < BASE + len(prev) and (v - BASE) in ch and (v - BASE) not in ok:
             bad.append('ptr %08X -> %08X' % (BASE + i, v))
+    assert not bad, 'overwrites bytes used by live code: ' + ', '.join(bad[:20])
+
+def check_refs(prev, new, ok):
+    """numpy version of check_refs_slow (same rules, ~100x faster)"""
+    import numpy as np
+    p = np.frombuffer(bytes(prev), np.uint8); q = np.frombuffer(bytes(new), np.uint8)
+    ch = p != q[:len(p)]
+    if not ch.any(): return
+    okm = np.zeros(len(p) + 8, bool); okl = [i for i in ok if 0 <= i < len(p)]
+    okm[okl] = True
+    live = np.concatenate((ch & ~okm[:len(p)], np.zeros(8, bool)))      # changed and not expected
+    n2 = len(p) // 2
+    op = np.frombuffer(bytes(prev)[:n2 * 2], '<u2').astype(np.int64); i = np.arange(n2, dtype=np.int64) * 2; a = BASE + i
+    skip = ch[0:n2 * 2:2] | ch[1:n2 * 2:2]
+    for lo, hi in DEAD_SRC: skip |= (a >= lo) & (a < hi)
+    hi4 = op >> 12; hi8 = op >> 8
+    t = np.full(n2, -1, np.int64); n = np.full(n2, 2)
+    m = (hi4 == 0xD) | (hi8 == 0xC7); t[m] = ((a & ~3) + 4 + (op & 0xFF) * 4)[m]; n[m] = 4
+    m = hi4 == 0x9; t[m] = (a + 4 + (op & 0xFF) * 2)[m]
+    m = (hi4 == 0xA) | (hi4 == 0xB); t[m] = (a + 4 + (((op & 0xFFF) ^ 0x800) - 0x800) * 2)[m]
+    m = np.isin(hi8, (0x89, 0x8B, 0x8D, 0x8F)); t[m] = (a + 4 + (((op & 0xFF) ^ 0x80) - 0x80) * 2)[m]
+    o = t - BASE; v = (t >= 0) & ~skip & (o >= 0) & (o < len(p)); hit = np.zeros(n2, bool)
+    for k in range(4): hit |= v & (k < n) & live[np.where(v, o + k, len(p))]
+    bad = ['%08X -> %08X' % (a[x], t[x]) for x in np.nonzero(hit)[0][:20]]
+    w = np.frombuffer(bytes(prev)[:len(p) // 4 * 4], '<u4').astype(np.int64); j = np.arange(len(w)) * 4
+    v = (w >= BASE) & (w < BASE + len(p)) & ~ch[j]
+    x = np.nonzero(v & live[np.where(v, w - BASE, len(p))])[0]
+    bad += ['ptr %08X -> %08X' % (BASE + j[y], w[y]) for y in x[:20]]
     assert not bad, 'overwrites bytes used by live code: ' + ', '.join(bad[:20])
 
 if __name__ == '__main__':

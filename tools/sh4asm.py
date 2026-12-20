@@ -102,6 +102,7 @@ def _one(b, line):
     if op in one_reg: w(one_reg[op] | R(ops[0]) << 8); return
     if op == 'sts.l' and ops == ['pr', '@-r15']: w(0x4F22); return
     if op == 'lds.l' and ops == ['@r15+', 'pr']: w(0x4F26); return
+    if op == 'sts' and ops[0].lower() == 'fpul': w(0x005A | R(ops[1]) << 8); return
     if op == 'sts': w({'macl': 0x001A, 'mach': 0x000A, 'pr': 0x002A}[ops[0]] | R(ops[1]) << 8); return
     two_reg = {'add': 0x300C, 'sub': 0x3008, 'cmp/eq': 0x3000, 'cmp/hs': 0x3002, 'cmp/ge': 0x3003,
                'cmp/hi': 0x3006, 'cmp/gt': 0x3007, 'tst': 0x2008, 'and': 0x2009, 'xor': 0x200A,
@@ -117,6 +118,37 @@ def _one(b, line):
         w(two_reg[op] | R(ops[1]) << 8 | R(ops[0]) << 4); return
     if op == 'mova':
         assert ops[1].lower() == 'r0'; ref('mova', ops[0]); return
+    # --- SH-4 FPU (single precision, FPSCR.SZ = 0) and a few extra integer ops
+    F = lambda s: int(re.fullmatch(r'fr(1[0-5]|[0-9])', s.strip().lower()).group(1))
+    isf = lambda s: re.fullmatch(r'fr(1[0-5]|[0-9])', s.strip().lower()) is not None
+    if op == 'lds' and ops[1].lower() == 'fpul': w(0x405A | R(ops[0]) << 8); return
+    if op == 'sts' and ops[0].lower() == 'fpul': w(0x005A | R(ops[1]) << 8); return
+    if op == 'float': assert ops[0].lower() == 'fpul'; w(0xF02D | F(ops[1]) << 8); return
+    if op == 'ftrc': assert ops[1].lower() == 'fpul'; w(0xF03D | F(ops[0]) << 8); return
+    if op in ('fldi0', 'fldi1', 'fneg', 'fabs'):
+        w({'fldi0': 0xF08D, 'fldi1': 0xF09D, 'fneg': 0xF04D, 'fabs': 0xF05D}[op] | F(ops[0]) << 8); return
+    fop = {'fadd': 0xF000, 'fsub': 0xF001, 'fmul': 0xF002, 'fdiv': 0xF003, 'fcmp/eq': 0xF004,
+           'fcmp/gt': 0xF005, 'fmov': 0xF00C}
+    if op in fop and isf(ops[0]) and isf(ops[1]): w(fop[op] | F(ops[1]) << 8 | F(ops[0]) << 4); return
+    if op in ('fmov', 'fmov.s'):
+        s, d = ops
+        if isf(s):
+            mm = re.match(r'^@(r\d+)$', d, re.I)
+            if mm: w(0xF00A | R(mm.group(1)) << 8 | F(s) << 4); return
+            mm = re.match(r'^@-(r\d+)$', d, re.I)
+            if mm: w(0xF00B | R(mm.group(1)) << 8 | F(s) << 4); return
+            mm = re.match(r'^@\(r0,(r\d+)\)$', d.replace(' ', ''), re.I)
+            if mm: w(0xF007 | R(mm.group(1)) << 8 | F(s) << 4); return
+        if isf(d):
+            mm = re.match(r'^@(r\d+)$', s, re.I)
+            if mm: w(0xF008 | F(d) << 8 | R(mm.group(1)) << 4); return
+            mm = re.match(r'^@(r\d+)\+$', s, re.I)
+            if mm: w(0xF009 | F(d) << 8 | R(mm.group(1)) << 4); return
+            mm = re.match(r'^@\(r0,(r\d+)\)$', s.replace(' ', ''), re.I)
+            if mm: w(0xF006 | F(d) << 8 | R(mm.group(1)) << 4); return
+    extra2 = {'shad': 0x400C, 'shld': 0x400D, 'mul.l': 0x0007, 'dmuls.l': 0x300D, 'dmulu.l': 0x3005}
+    if op in extra2 and _isreg(ops[0]) and _isreg(ops[1]):
+        w(extra2[op] | R(ops[1]) << 8 | R(ops[0]) << 4); return
     if op == 'mov' and ops[0].startswith('#'):
         v = _num(ops[0]); assert -128 <= v < 256; w(0xE000 | R(ops[1]) << 8 | (v & 0xFF)); return
     if op == 'mov' and _isreg(ops[0]) and _isreg(ops[1]):

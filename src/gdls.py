@@ -1,9 +1,12 @@
-import os
-import sys, struct
-T = os.environ.get('SF3_TRACK03', 'track03.bin')   # path to the original track03.bin
+import os, sys, struct
+# path to the ORIGINAL track03.bin (make_patch_v3.main sets it from its first argument)
+T = os.environ.get('SF3_TRACK03', os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..',
+                   'Street Fighter III 3rd Strike', 'track03.bin'))
 BASE = 45000
-f = open(T, 'rb')
+f = None
 def sec(n):
+    global f
+    if f is None: f = open(T, 'rb')
     f.seek((n-BASE)*2352+16); return f.read(2048)
 def listing():
     pvd = sec(BASE+16)
